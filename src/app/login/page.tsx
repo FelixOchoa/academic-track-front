@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { GraduationCap, Lock, User as UserIcon, Eye, EyeOff, Loader2, AlertCircle, ShieldCheck } from 'lucide-react';
+import { GraduationCap, Lock, User as UserIcon, Eye, EyeOff, Loader2, AlertCircle } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 
 export default function LoginPage() {
@@ -36,12 +36,6 @@ export default function LoginPage() {
     } finally {
       setLoading(false);
     }
-  };
-
-  const handleFillDemoAdmin = () => {
-    setUsernameOrEmail('admin');
-    setPassword('Admin123*!');
-    setErrorMessage(null);
   };
 
   return (
@@ -141,28 +135,6 @@ export default function LoginPage() {
             </button>
           </form>
 
-          {/* Tarjeta de ayuda para credenciales demo */}
-          <div className="mt-8 pt-6 border-t border-slate-100 dark:border-slate-800/80">
-            <div className="bg-slate-50 dark:bg-slate-800/40 rounded-2xl p-4 border border-slate-200/60 dark:border-slate-700/60 flex flex-col gap-2">
-              <div className="flex items-center justify-between">
-                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-300">
-                  <ShieldCheck className="w-4 h-4 text-[#548a1a]" />
-                  Credenciales de acceso inicial:
-                </span>
-                <button
-                  type="button"
-                  onClick={handleFillDemoAdmin}
-                  className="text-xs font-bold text-[#548a1a] hover:text-[#67a623] dark:text-[#afdd7a] transition-colors hover:underline"
-                >
-                  Autocompletar
-                </button>
-              </div>
-              <div className="text-[11px] font-mono text-slate-600 dark:text-slate-400 bg-white dark:bg-slate-900/60 px-3 py-2 rounded-lg border border-slate-200/40 dark:border-slate-800 flex justify-between">
-                <span>Usuario: <strong>admin</strong></span>
-                <span>Clave: <strong>Admin123*!</strong></span>
-              </div>
-            </div>
-          </div>
         </div>
 
         {/* Footer */}
