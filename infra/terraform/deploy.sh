@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# Despliega AcademicTrack en AWS con Terraform: ECS Fargate + ECR + RDS + ALB + S3 + Lambda.
+# Despliega AcademicTrack en AWS con Terraform: VPC de 3 capas, ECS Fargate, ECR, RDS Multi-AZ, ALB HTTPS,
+# S3 + Lambda, CloudWatch (tablero y alarmas) y AWS Budgets.
 #
 # Uso (AWS CloudShell del Learner Lab, o una terminal con AWS CLI v2, Docker y git), desde la raíz del frontend:
 #   bash infra/terraform/deploy.sh                    # versión 1.0
 #   TAG=1.1 bash infra/terraform/deploy.sh            # nueva versión: rolling update sin caída
+#   ALARM_EMAIL=correo@dominio bash infra/terraform/deploy.sh   # suscribe el correo a las alarmas
 #   BACKEND_REF=develop bash infra/terraform/deploy.sh
 #
 # Terraform no compila código: este script compila el backend, el frontend y la Lambda, sube las imágenes
@@ -73,7 +75,7 @@ fi
 ok "Backend @ $(git -C "$BUILD/backend" rev-parse --short HEAD) · frontend $(git -C "$FRONT_DIR" rev-parse --abbrev-ref HEAD) @ $(git -C "$FRONT_DIR" rev-parse --short HEAD)"
 
 # ---------------------------------------------------------------- Estado remoto
-log "3/7 Buckets: estado de Terraform (con bloqueo nativo) e indicadores"
+log "3/7 Estado de Terraform en S3 (con bloqueo nativo)"
 STATE_BUCKET="$P-tfstate-$ACCOUNT"
 if ! aws s3api head-bucket --bucket "$STATE_BUCKET" 2>/dev/null; then
   if [ "$REGION" = "us-east-1" ]; then
@@ -85,22 +87,13 @@ if ! aws s3api head-bucket --bucket "$STATE_BUCKET" 2>/dev/null; then
   aws s3api put-public-access-block --bucket "$STATE_BUCKET" \
     --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
 fi
-# Bucket de los Excel de indicadores: se crea aquí y no en Terraform porque el rol del Learner Lab no puede
-# leer su configuración de Object Lock, algo que el recurso aws_s3_bucket hace siempre (ver lambda.tf).
-INDICATORS_BUCKET="$P-indicators-$ACCOUNT"
-if ! aws s3api head-bucket --bucket "$INDICATORS_BUCKET" 2>/dev/null; then
-  if [ "$REGION" = "us-east-1" ]; then
-    aws s3api create-bucket --bucket "$INDICATORS_BUCKET" >/dev/null
-  else
-    aws s3api create-bucket --bucket "$INDICATORS_BUCKET" --create-bucket-configuration LocationConstraint="$REGION" >/dev/null
-  fi
-fi
 terraform init -input=false -reconfigure \
   -backend-config="bucket=$STATE_BUCKET" -backend-config="key=academictrack/terraform.tfstate" \
   -backend-config="region=$REGION" -backend-config="use_lockfile=true" -backend-config="encrypt=true" >/dev/null
 ok "s3://$STATE_BUCKET/academictrack/terraform.tfstate"
 
-TF_VARS=(-var "region=$REGION" -var "project=$P" -var "image_tag=$TAG" -var "lambda_zip_path=build/indicator-processor.zip")
+TF_VARS=(-var "region=$REGION" -var "name=$P" -var "image_tag=$TAG" -var "lambda_zip_path=build/indicator-processor.zip")
+[ -n "${ALARM_EMAIL:-}" ] && TF_VARS+=(-var "alarm_email=$ALARM_EMAIL")
 
 # ---------------------------------------------------------------- Lambda
 log "4/7 Compilando la Lambda de procesamiento de Excel"
@@ -121,7 +114,7 @@ ok "build/indicator-processor.zip ($(du -h "$TF_DIR/build/indicator-processor.zi
 log "5/7 Repositorios de ECR e imágenes $TAG"
 # Los repositorios deben existir antes de subir imágenes, y los services necesitan las imágenes:
 # primero solo ECR, luego el resto.
-terraform apply -input=false -auto-approve "${TF_VARS[@]}" -target=aws_ecr_repository.app >/dev/null
+terraform apply -input=false -auto-approve "${TF_VARS[@]}" -target=module.ecr >/dev/null
 aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRY" >/dev/null
 existe() { aws ecr describe-images --repository-name "$P-$1" --image-ids imageTag="$TAG" >/dev/null 2>&1; }
 empaquetar() { # app carpeta_con_el_resultado
@@ -158,7 +151,9 @@ log "7/7 Esperando a que los services estén estables (3-8 minutos)"
 aws ecs wait services-stable --cluster "$(terraform output -raw cluster_name)" --services "$P-backend" "$P-frontend"
 
 echo
-echo "Aplicación lista:  $(terraform output -raw app_url)"
+echo "Aplicación lista:  $(terraform output -raw app_url)  (certificado autofirmado: aceptar la advertencia)"
 echo "Swagger del API:   $(terraform output -raw swagger_url)"
 echo "Lambda:            $(terraform output -raw indicator_processor_lambda) (logs en /aws/lambda/$P-indicator-processor)"
 echo "Bucket de Excel:   s3://$(terraform output -raw indicators_bucket)"
+echo "Tablero:           $(terraform output -raw dashboard_url)"
+echo "Contraseña admin:  aws secretsmanager get-secret-value --secret-id $(terraform output -raw admin_password_secret_arn) --query SecretString --output text"

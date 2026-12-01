@@ -10,6 +10,10 @@ terraform {
       source  = "hashicorp/random"
       version = "~> 3.6"
     }
+    tls = {
+      source  = "hashicorp/tls"
+      version = "~> 4.0"
+    }
   }
 
   # Estado remoto en S3 con bloqueo nativo. deploy.sh crea el bucket si no existe y pasa
@@ -20,10 +24,15 @@ terraform {
 provider "aws" {
   region = var.region
 
+  # Etiquetas obligatorias (Anexo F): llegan a todos los recursos que las admiten.
+  # Cada módulo añade la etiqueta Capa.
   default_tags {
     tags = {
-      Project   = "AcademicTrack"
-      ManagedBy = "Terraform"
+      Proyecto    = var.project_tag
+      Ambiente    = var.environment
+      Responsable = var.owner
+      Expiracion  = var.expiration_date
+      ManagedBy   = "Terraform"
     }
   }
 }

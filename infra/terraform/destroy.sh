@@ -16,12 +16,13 @@ terraform init -input=false -reconfigure \
   -backend-config="bucket=$P-tfstate-$ACCOUNT" -backend-config="key=academictrack/terraform.tfstate" \
   -backend-config="region=$REGION" -backend-config="use_lockfile=true" -backend-config="encrypt=true" >/dev/null
 
+# CloudFormation no borra un bucket con objetos: se vacía antes
+aws s3 rm "s3://$P-indicators-$ACCOUNT" --recursive >/dev/null 2>&1 || true
+
 # La configuración lee el ZIP de la Lambda (filebase64sha256) aunque se vaya a destruir
 mkdir -p build
 [ -f build/indicator-processor.zip ] || python3 -c "import zipfile; zipfile.ZipFile('build/indicator-processor.zip','w').close()"
 
 terraform destroy -input=false -auto-approve \
-  -var "region=$REGION" -var "project=$P" -var "lambda_zip_path=build/indicator-processor.zip"
+  -var "region=$REGION" -var "name=$P" -var "lambda_zip_path=build/indicator-processor.zip"
 
-# El bucket de indicadores lo crea deploy.sh (no Terraform, por la restricción de Object Lock del lab)
-aws s3 rb "s3://$P-indicators-$ACCOUNT" --force >/dev/null 2>&1 || true
